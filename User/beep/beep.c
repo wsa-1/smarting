@@ -1,6 +1,6 @@
 #include "beep.h"
 
-/* 电平操作宏：按电路改为高电平或低电平有效 */
+/* 电平动作宏：方便整体切换触发极性 */
 #if BEEP_ON_LEVEL
   #define BEEP_SET_ON()    GPIO_SetBits(BEEP_PORT, BEEP_PIN)
   #define BEEP_SET_OFF()   GPIO_ResetBits(BEEP_PORT, BEEP_PIN)
@@ -9,8 +9,8 @@
   #define BEEP_SET_OFF()   GPIO_SetBits(BEEP_PORT, BEEP_PIN)
 #endif
 
-/* SysTick 做毫秒延时（72MHz 内核时钟），不占用定时器
- * 工程里如果已有 delay_ms()，可以把本函数删掉换成现成的。 */
+/* SysTick 做毫秒延时：72MHz 内核时钟，不占用定时器。
+ * 若工程里已有 delay_ms()（如 delay.c），可直接删掉本函数改用现成的。 */
 void Beep_DelayMs(uint32_t ms)
 {
     SysTick->CTRL = 0;
@@ -35,7 +35,7 @@ void Beep_Init(void)
     GPIO_InitStructure.GPIO_Speed = GPIO_Speed_50MHz;
     GPIO_Init(BEEP_PORT, &GPIO_InitStructure);
 
-    Beep_Off();                      /* 上电先不响，避免复位瞬间误响 */
+    Beep_Off();                      /* 上电先不响，避免复位瞬间乱叫 */
 }
 
 void Beep_On(void)
@@ -48,30 +48,13 @@ void Beep_Off(void)
     BEEP_SET_OFF();
 }
 
-/* ===== SOS 国际求救信号：  ... --- ...   （三点 / 三划 / 三点） ===== *
- * 时序：点 = 1 单位，划 = 3 单位，码内间隔 1 单位，字母间隔 3 单位
- * 一次完整 SOS 约 4 秒 */
-void Beep_SOS(void)
+/* 两短一长：150ms 响 / 150ms 停 / 150ms 响 / 150ms 停 / 500ms 响 / 800ms 停 */
+void Beep_TwoShortOneLong(void)
 {
-    uint8_t i;
-
-    /* 字母 S：点 点 点 */
-    for (i = 0; i < 3; i++)
-    {
-        Beep_On();  Beep_DelayMs(BEEP_UNIT);  Beep_Off();  Beep_DelayMs(BEEP_UNIT);
-    }
-    Beep_DelayMs(BEEP_LETTER_GAP - BEEP_UNIT);      /* 补足字母间隔（3 单位） */
-
-    /* 字母 O：划 划 划 */
-    for (i = 0; i < 3; i++)
-    {
-        Beep_On();  Beep_DelayMs(BEEP_DASH);  Beep_Off();  Beep_DelayMs(BEEP_UNIT);
-    }
-    Beep_DelayMs(BEEP_LETTER_GAP - BEEP_UNIT);
-
-    /* 字母 S：点 点 点 */
-    for (i = 0; i < 3; i++)
-    {
-        Beep_On();  Beep_DelayMs(BEEP_UNIT);  Beep_Off();  Beep_DelayMs(BEEP_UNIT);
-    }
+    /* 第一短 */
+    Beep_On();  Beep_DelayMs(BEEP_SHORT_ON);   Beep_Off();  Beep_DelayMs(BEEP_SHORT_GAP);
+    /* 第二短 */
+    Beep_On();  Beep_DelayMs(BEEP_SHORT_ON);   Beep_Off();  Beep_DelayMs(BEEP_SHORT_GAP);
+    /* 一长 */
+    Beep_On();  Beep_DelayMs(BEEP_LONG_ON);    Beep_Off();  Beep_DelayMs(BEEP_CYCLE_GAP);
 }
