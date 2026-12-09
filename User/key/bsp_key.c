@@ -5,7 +5,7 @@
  *  - 初始化时读取一次作为空闲电平 idle；
  *  - 电平离开 idle（按下，无论变高还是变低）-> 消抖确认 -> 锁存并返回一次；
  *  - 电平回到 idle（松手）-> 清锁存，等待下一次按下。
- * 不使用定时器 / 中断，主循环不被长时间阻塞。
+ * 不使用定时器/中断，主循环不被阻塞。
  */
 
 typedef struct {
@@ -26,7 +26,7 @@ static uint8_t Key_Scan(GPIO_TypeDef *port, uint16_t pin, key_t *k)
     {
         if (level != k->idle)                          /* 离开空闲态：按下 */
         {
-            Delay_Ms(KEY_DELAY_MS);                    /* 软件消抖 */
+            Delay_Ms(KEY_DELAY_MS);                   /* 软件消抖 */
             level = (GPIO_ReadInputDataBit(port, pin) == Bit_SET) ? 1 : 0;
             if (level != k->idle)
             {
@@ -37,7 +37,7 @@ static uint8_t Key_Scan(GPIO_TypeDef *port, uint16_t pin, key_t *k)
     }
     else
     {
-        if (level == k->idle)                          /* 回到空闲态：松手 */
+        if (level == k->idle)                         /* 回到空闲态：松手 */
             k->lock = 0;
     }
     return 0;
@@ -49,7 +49,7 @@ void Key_Init(void)
 
     RCC_APB2PeriphClockCmd(KEY1_RCC, ENABLE);
     RCC_APB2PeriphClockCmd(KEY2_RCC, ENABLE);
-    /* PC13 属于后备域引脚，需使能 PWR / BKP 时钟 */
+    /* PC13 属于后备域引脚，需使能 PWR/BKP 时钟 */
     RCC_APB1PeriphClockCmd(RCC_APB1Periph_PWR | RCC_APB1Periph_BKP, ENABLE);
 
     GPIO_InitStructure.GPIO_Mode = GPIO_Mode_IN_FLOATING;   /* 浮空，由板上电阻决定空闲电平 */

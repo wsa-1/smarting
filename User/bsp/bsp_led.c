@@ -1,6 +1,6 @@
 #include "bsp_led.h"
 
-/* LED 板级驱动实现：只负责 GPIO 输出，不写业务流程 */
+/* LED 板级驱动：只负责 GPIO 输出，不写业务流程 */
 
 void LED_Init(void)
 {
@@ -8,28 +8,15 @@ void LED_Init(void)
 
     RCC_APB2PeriphClockCmd(LED_GPIO_CLK, ENABLE);
 
-    /* 先写高电平（共阳 = 熄灭），再配置推挽输出，避免复位瞬间误点亮 */
+    /* 先拉高（共阳：高电平熄灭），再配推挽输出，避免复位瞬间误点亮 */
     GPIO_SetBits(LED_PORT, LED_ALL_PIN);
 
     GPIO_InitStructure.GPIO_Pin   = LED_ALL_PIN;
-    GPIO_InitStructure.GPIO_Mode  = GPIO_Mode_Out_PP;      /* 推挽输出 */
+    GPIO_InitStructure.GPIO_Mode  = GPIO_Mode_Out_PP;
     GPIO_InitStructure.GPIO_Speed = GPIO_Speed_50MHz;
     GPIO_Init(LED_PORT, &GPIO_InitStructure);
 
-    LED_AllOff();
-}
-
-/* 按掩码点亮：先把三色全灭，再点亮指定颜色 */
-void LED_Set(uint16_t mask)
-{
-    LED_OFF(LED_ALL_PIN);
-    if (mask != 0)
-        LED_ON(mask);
-}
-
-void LED_AllOff(void)
-{
-    GPIO_SetBits(LED_PORT, LED_ALL_PIN);
+    LED_Off();
 }
 
 void LED_On(void)
