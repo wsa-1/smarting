@@ -1,100 +1,113 @@
 #include "stm32f10x.h"
+#include "bsp_led.h"
+#include "bsp_key.h"
+#include "beep.h"
+#include "delay.h"
 
 /* ==========================================================================
- * RGB 全彩 LED 演示（STM32F103，标准外设库）
+ * 智能手环 · 综合演示版（几天来全部功能的合并版，STM32F103 + 标准外设库）
  *
- * 原理图接线（RGBLED 5MM，共阳，引脚接 GND 点亮）：
- *   红灯 R  -> PB5   (TIM3 CH2)
- *   绿灯 G  -> PB1   (TIM3 CH4)
- *   蓝灯 B  -> PB0   (TIM3 CH3)
+ * 【按键】
+ *   K1 (PA0)  短按：切换模式，循环  RGB 全彩演示 -> 红灯常亮 -> 三色全灭 -> 回到演示
+ *   K2 (PC13) 短按：蜂鸣器响一轮 SOS（... --- ...），约 4 秒
  *
- * 演示流程（每个状态保持约 800ms）：
- *   1. 依次单色亮：红 -> 绿 -> 蓝
- *   2. 两两融合：红+绿(黄) -> 绿+蓝(青) -> 红+蓝(品红)
- *   3. 三色全亮（白）
- *   然后循环。
+ * 【RGB 演示脚本】共阳低电平点亮，每色 800ms：
+ *   红 -> 绿 -> 蓝 -> 黄(红+绿) -> 青(绿+蓝) -> 品红(红+蓝) -> 白(全亮) -> 全灭 300ms -> 循环
  *
- * 说明：本板 LED 为共阳接法，引脚输出低电平点亮；
- *       若你的板子是共阴（高电平点亮），把下面 ON/OFF 电平对调即可。
+ * 【说明】
+ *   - 全程只用 GPIO 轮询 + 忙等延时，不使用定时器、外部中断、SysTick 中断；
+ *   - 演示按 20ms 节拍推进，所以按键在任何时候都能立刻响应；
+ *   - 引脚和电平宏都在 bsp_led.h / bsp_key.h / beep.h 里，换板只改头文件。
  * ========================================================================== */
 
-/* ---- 引脚定义 ---- */
-#define RGB_R_RCC      RCC_APB2Periph_GPIOB
-#define RGB_PORT       GPIOB
-#define RGB_R_PIN      GPIO_Pin_5
-#define RGB_G_PIN      GPIO_Pin_1
-#define RGB_B_PIN      GPIO_Pin_0
+#define TICK_MS     20U     /* 主循环节拍 (ms) */
 
-/* 点亮/熄灭电平（共阳：低电平点亮） */
-#define LED_ON(mask)   GPIO_ResetBits(RGB_PORT, (mask))
-#define LED_OFF(mask)  GPIO_SetBits(RGB_PORT,   (mask))
+/* ---- RGB 演示脚本：每一步点亮的引脚掩码，0 表示全灭 ---- */
+static const uint16_t rgb_script[] = {
+    LED_R_PIN,
+    LED_G_PIN,
+    LED_B_PIN,
+    LED_R_PIN | LED_G_PIN,                        /* 红 + 绿 = 黄   */
+    LED_G_PIN | LED_B_PIN,                        /* 绿 + 蓝 = 青   */
+    LED_R_PIN | LED_B_PIN,                        /* 红 + 蓝 = 品红 */
+    LED_R_PIN | LED_G_PIN | LED_B_PIN,            /* 三色全亮 = 白  */
+    0                                             /* 全灭，做间隔   */
+};
 
-static void RGB_GPIO_Init(void)
+/* ---- 每一步保持的时间 (ms)，与上面一一对应 ---- */
+static const uint16_t rgb_hold[] = { 800, 800, 800, 800, 800, 800, 800, 300 };
+
+#define RGB_STEPS   (sizeof(rgb_script) / sizeof(rgb_script[0]))
+
+/* ---- 工作模式 ---- */
+typedef enum
 {
-    GPIO_InitTypeDef GPIO_InitStructure;
+    MODE_RGB = 0,       /* RGB 全彩循环演示 */
+    MODE_LED_ON,        /* 红灯常亮         */
+    MODE_LED_OFF,       /* 三色全灭         */
+    MODE_MAX
+} mode_t;
 
-    RCC_APB2PeriphClockCmd(RGB_R_RCC, ENABLE);
+static mode_t   g_mode  = MODE_RGB;
+static uint8_t  g_step  = 0;
+static uint16_t g_ticks = 0;
 
-    GPIO_InitStructure.GPIO_Pin   = RGB_R_PIN | RGB_G_PIN | RGB_B_PIN;
-    GPIO_InitStructure.GPIO_Mode = GPIO_Mode_Out_PP;        /* 推挽输出 */
-    GPIO_InitStructure.GPIO_Speed = GPIO_Speed_50MHz;
-    GPIO_Init(RGB_PORT, &GPIO_InitStructure);
-
-    /* 上电先全部熄灭（共阳：写高电平） */
-    GPIO_SetBits(RGB_PORT, RGB_R_PIN | RGB_G_PIN | RGB_B_PIN);
-}
-
-/* ---- 简易毫秒延时（72MHz，不使用中断，纯忙等） ---- */
-static void Delay_Ms(uint32_t ms)
+/* 显示脚本中的某一步 */
+static void ShowStep(uint8_t step)
 {
-    uint32_t i, j;
-    for (i = 0; i < ms; i++)
-        for (j = 0; j < 8000; j++);
-}
-
-/* ---- 按位掩码点亮指定颜色 ----
- * mask: 由 RGB_R_PIN / RGB_G_PIN / RGB_B_PIN 组合
- */
-static void RGB_Set(uint16_t rgb_pin_mask)
-{
-    LED_OFF(RGB_R_PIN | RGB_G_PIN | RGB_B_PIN);   /* 先全部熄灭 */
-    LED_ON(rgb_pin_mask);                          /* 再点亮指定颜色 */
-}
-
-/* 熄灭全部 */
-static void RGB_AllOff(void)
-{
-    GPIO_SetBits(RGB_PORT, RGB_R_PIN | RGB_G_PIN | RGB_B_PIN);
+    if (rgb_script[step] == 0)
+        LED_AllOff();
+    else
+        LED_Set(rgb_script[step]);
 }
 
 int main(void)
 {
-    RGB_GPIO_Init();
+    LED_Init();                 /* RGB LED：PB5 / PB1 / PB0   */
+    Beep_Init();                /* 蜂鸣器：PA8                */
+    Key_Init();                 /* 按键：PA0 / PC13           */
+
+    ShowStep(0);                /* 上电先点亮演示第一步        */
 
     while (1)
     {
-        /* 1. 三原色依次亮 */
-        RGB_Set(RGB_R_PIN);                 /* 红 */
-        Delay_Ms(800);
-        RGB_Set(RGB_G_PIN);                 /* 绿 */
-        Delay_Ms(800);
-        RGB_Set(RGB_B_PIN);                 /* 蓝 */
-        Delay_Ms(800);
+        /* ---------- K1：切换模式 ---------- */
+        if (Key1_Pressed())
+        {
+            g_mode  = (mode_t)(((uint8_t)g_mode + 1U) % (uint8_t)MODE_MAX);
+            g_step  = 0;
+            g_ticks = 0;
 
-        /* 2. 两两融合 */
-        RGB_Set(RGB_R_PIN | RGB_G_PIN);     /* 红+绿 = 黄 */
-        Delay_Ms(800);
-        RGB_Set(RGB_G_PIN | RGB_B_PIN);     /* 绿+蓝 = 青 */
-        Delay_Ms(800);
-        RGB_Set(RGB_R_PIN | RGB_B_PIN);     /* 红+蓝 = 品红 */
-        Delay_Ms(800);
+            if (g_mode == MODE_RGB)
+                ShowStep(0);
+            else if (g_mode == MODE_LED_ON)
+                LED_On();
+            else
+                LED_AllOff();
+        }
 
-        /* 3. 三色全亮 = 白 */
-        RGB_Set(RGB_R_PIN | RGB_G_PIN | RGB_B_PIN);
-        Delay_Ms(800);
+        /* ---------- K2：SOS 求救信号 ---------- */
+        if (Key2_Pressed())
+        {
+            Beep_SOS();
+        }
 
-        RGB_AllOff();
-        Delay_Ms(300);
+        /* ---------- RGB 演示：按节拍推进 ---------- */
+        if (g_mode == MODE_RGB)
+        {
+            Delay_Ms(TICK_MS);
+            g_ticks++;
+            if (g_ticks >= (rgb_hold[g_step] / TICK_MS))
+            {
+                g_ticks = 0;
+                g_step  = (uint8_t)((g_step + 1U) % RGB_STEPS);
+                ShowStep(g_step);
+            }
+        }
+        else
+        {
+            Delay_Ms(TICK_MS);
+        }
     }
 }
 

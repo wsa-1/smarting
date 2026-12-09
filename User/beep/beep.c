@@ -1,6 +1,7 @@
 #include "beep.h"
+#include "delay.h"
 
-/* µçÆ½¶¯×÷ºê£º·½±ãÕûÌåÇĞ»»´¥·¢¼«ĞÔ */
+/* ç”µå¹³æ“ä½œå®ï¼šæŒ‰ç”µè·¯é«˜/ä½ç”µå¹³æœ‰æ•ˆè‡ªåŠ¨åˆ‡æ¢ */
 #if BEEP_ON_LEVEL
   #define BEEP_SET_ON()    GPIO_SetBits(BEEP_PORT, BEEP_PIN)
   #define BEEP_SET_OFF()   GPIO_ResetBits(BEEP_PORT, BEEP_PIN)
@@ -9,21 +10,6 @@
   #define BEEP_SET_OFF()   GPIO_SetBits(BEEP_PORT, BEEP_PIN)
 #endif
 
-/* SysTick ×öºÁÃëÑÓÊ±£º72MHz ÄÚºËÊ±ÖÓ£¬²»Õ¼ÓÃ¶¨Ê±Æ÷¡£
- * Èô¹¤³ÌÀïÒÑÓĞ delay_ms()£¨Èç delay.c£©£¬¿ÉÖ±½ÓÉ¾µô±¾º¯Êı¸ÄÓÃÏÖ³ÉµÄ¡£ */
-void Beep_DelayMs(uint32_t ms)
-{
-    SysTick->CTRL = 0;
-    SysTick->LOAD = 72000 - 1;      /* 72MHz / 1000 = 72000 ´Î = 1ms */
-    SysTick->VAL  = 0;
-    SysTick->CTRL = 5;              /* bit2=1 ÓÃ HCLK£¬bit0=1 Ê¹ÄÜ */
-    while (ms--)
-    {
-        while ((SysTick->CTRL & (1 << 16)) == 0);   /* µÈ COUNTFLAG ÖÃÎ» */
-    }
-    SysTick->CTRL = 0;
-}
-
 void Beep_Init(void)
 {
     GPIO_InitTypeDef GPIO_InitStructure;
@@ -31,11 +17,11 @@ void Beep_Init(void)
     RCC_APB2PeriphClockCmd(BEEP_RCC, ENABLE);
 
     GPIO_InitStructure.GPIO_Pin   = BEEP_PIN;
-    GPIO_InitStructure.GPIO_Mode  = GPIO_Mode_Out_PP;   /* ÍÆÍìÊä³ö */
+    GPIO_InitStructure.GPIO_Mode  = GPIO_Mode_Out_PP;    /* æ¨æŒ½è¾“å‡º */
     GPIO_InitStructure.GPIO_Speed = GPIO_Speed_50MHz;
     GPIO_Init(BEEP_PORT, &GPIO_InitStructure);
 
-    Beep_Off();                      /* ÉÏµçÏÈ²»Ïì£¬±ÜÃâ¸´Î»Ë²¼äÂÒ½Ğ */
+    Beep_Off();                      /* ä¸Šç”µå…ˆä¸å“ï¼Œé¿å…å¤ä½ç¬é—´è¯¯å“ */
 }
 
 void Beep_On(void)
@@ -48,13 +34,36 @@ void Beep_Off(void)
     BEEP_SET_OFF();
 }
 
-/* Á½¶ÌÒ»³¤£º150ms Ïì / 150ms Í£ / 150ms Ïì / 150ms Í£ / 500ms Ïì / 800ms Í£ */
+/* ===== ä¸€ã€ä¸¤çŸ­ä¸€é•¿ï¼šå˜€(150) å˜€(150) å˜Ÿ(500)ï¼Œä¸€è½®çº¦ 1.6 ç§’ ===== */
 void Beep_TwoShortOneLong(void)
 {
-    /* µÚÒ»¶Ì */
-    Beep_On();  Beep_DelayMs(BEEP_SHORT_ON);   Beep_Off();  Beep_DelayMs(BEEP_SHORT_GAP);
-    /* µÚ¶ş¶Ì */
-    Beep_On();  Beep_DelayMs(BEEP_SHORT_ON);   Beep_Off();  Beep_DelayMs(BEEP_SHORT_GAP);
-    /* Ò»³¤ */
-    Beep_On();  Beep_DelayMs(BEEP_LONG_ON);    Beep_Off();  Beep_DelayMs(BEEP_CYCLE_GAP);
+    Beep_On();  Delay_Ms(BEEP_SHORT_ON);   Beep_Off();  Delay_Ms(BEEP_SHORT_GAP);   /* ç¬¬ä¸€çŸ­ */
+    Beep_On();  Delay_Ms(BEEP_SHORT_ON);   Beep_Off();  Delay_Ms(BEEP_SHORT_GAP);   /* ç¬¬äºŒçŸ­ */
+    Beep_On();  Delay_Ms(BEEP_LONG_ON);    Beep_Off();  Delay_Ms(BEEP_CYCLE_GAP);   /* ä¸€é•¿   */
+}
+
+/* ===== äºŒã€SOSï¼š... --- ... ï¼ˆä¸‰ç‚¹ / ä¸‰åˆ’ / ä¸‰ç‚¹ï¼‰ï¼Œä¸€è½®çº¦ 4 ç§’ ===== */
+void Beep_SOS(void)
+{
+    uint8_t i;
+
+    /* å­—æ¯ Sï¼šç‚¹ ç‚¹ ç‚¹ */
+    for (i = 0; i < 3; i++)
+    {
+        Beep_On();  Delay_Ms(BEEP_UNIT);  Beep_Off();  Delay_Ms(BEEP_UNIT);
+    }
+    Delay_Ms(BEEP_LETTER_GAP - BEEP_UNIT);      /* è¡¥è¶³å­—æ¯é—´éš”ï¼ˆ3 ä¸ªå•ä½ï¼‰ */
+
+    /* å­—æ¯ Oï¼šåˆ’ åˆ’ åˆ’ */
+    for (i = 0; i < 3; i++)
+    {
+        Beep_On();  Delay_Ms(BEEP_DASH);  Beep_Off();  Delay_Ms(BEEP_UNIT);
+    }
+    Delay_Ms(BEEP_LETTER_GAP - BEEP_UNIT);
+
+    /* å­—æ¯ Sï¼šç‚¹ ç‚¹ ç‚¹ */
+    for (i = 0; i < 3; i++)
+    {
+        Beep_On();  Delay_Ms(BEEP_UNIT);  Beep_Off();  Delay_Ms(BEEP_UNIT);
+    }
 }
