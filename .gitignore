@@ -4,7 +4,6 @@ Listing/
 
 # Keil project files
 *.uvopt
-*.uvprojx
 *.uvgui.*
 *.uvproj.saved_uv4
 *.bak
@@ -65,6 +64,12 @@ ehthumbs.db
 
 # Other
 *.dep
+# 编译日志与本地源码备份（历史已在提交记录里，不重复入库）
+build_*.txt
+*backup*.c
+*备份*.c
 # 安装包与解压出来的 Git 目录（体积过大，不上传）
 Git/
 *.rar
+*backup*.uvprojx
+*备份*.uvprojx

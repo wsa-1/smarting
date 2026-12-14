@@ -5,44 +5,68 @@
 #include "delay.h"
 
 /* ==========================================================================
- * 按键独立控制（GPIO 轮询查询，不使用定时器 / 外部中断 / SysTick）
+ * 按键独立控制（外部中断 EXTI + 定时器中断）
  *
- *   K1 (PA0)  -> 按一次翻转 LED：亮 / 灭
- *   K2 (PC13) -> 按一次翻转蜂鸣器：响 / 停
+ *   K1 (PA0)  -> EXTI0     -> 按一次翻转 LED：亮 / 灭
+ *   K2 (PC13) -> EXTI13    -> 每按一次切换蜂鸣器档位：
+ *                              第 1 下：持续响
+ *                              第 2 下：响一下停一下（500ms 响 / 500ms 停）
+ *                              第 3 下：停止
+ *                              再按回到“持续响”，如此循环
  *
- * 两路状态变量、引脚完全独立，互不影响。
+ * 主循环空转，所有动作都在中断里完成：
+ *   - EXTI0 / EXTI15_10：按键事件，消抖确认后执行动作；
+ *   - TIM3 更新中断：只在“间歇”档位工作，每 500ms 翻转一次蜂鸣器。
+ * 两路按键互不影响，K1 只碰 LED，K2 只碰蜂鸣器。
  * ========================================================================== */
-
-static uint8_t led_on   = 0;   /* K1 专用：灯亮/灭 */
-static uint8_t beep_on  = 0;   /* K2 专用：蜂鸣器响/停 */
 
 int main(void)
 {
     LED_Init();
-    Beep_Init();
-    Key_Init();
+    Beep_Init();         /* 含 TIM3 时基，默认不启动 */
+    Key_Init();          /* GPIO + EXTI + NVIC，使能后按下按键就会进中断 */
 
     while (1)
     {
-        /* K1：只管 LED，不碰蜂鸣器 */
-        if (Key1_Pressed())
-        {
-            led_on = !led_on;
-            if (led_on)
-                LED_On();
-            else
-                LED_Off();
-        }
+        /* 空转：所有动作都由中断触发 */
+    }
+}
 
-        /* K2：只管蜂鸣器，不碰 LED */
-        if (Key2_Pressed())
+/* ---------------- K1：EXTI0 中断服务函数 ---------------- */
+void EXTI0_IRQHandler(void)
+{
+    if (EXTI_GetITStatus(KEY1_EXTI_LINE) != RESET)
+    {
+        EXTI_ClearITPendingBit(KEY1_EXTI_LINE);      /* 先清标志，防止重复进入 */
+
+        if (Key1_Confirm())                          /* 消抖后确认是按下（松手那次会被丢弃） */
         {
-            beep_on = !beep_on;
-            if (beep_on)
-                Beep_On();
-            else
-                Beep_Off();
+            LED_Toggle();
         }
+    }
+}
+
+/* ---------------- K2：EXTI13，与 EXTI10~15 共用同一个中断服务函数 ---------------- */
+void EXTI15_10_IRQHandler(void)
+{
+    if (EXTI_GetITStatus(KEY2_EXTI_LINE) != RESET)
+    {
+        EXTI_ClearITPendingBit(KEY2_EXTI_LINE);
+
+        if (Key2_Confirm())
+        {
+            Beep_NextState();                        /* 停 -> 持续响 -> 间歇 -> 停 */
+        }
+    }
+}
+
+/* ---------------- TIM3 更新中断：500ms 一次，给间歇鸣叫打节拍 ---------------- */
+void TIM3_IRQHandler(void)
+{
+    if (TIM_GetITStatus(BEEP_TIM, TIM_IT_Update) != RESET)
+    {
+        TIM_ClearITPendingBit(BEEP_TIM, TIM_IT_Update);
+        Beep_BlinkTick();                            /* 只有间歇档位才真的翻转 */
     }
 }
 
