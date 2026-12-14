@@ -3,10 +3,13 @@
 #include "bsp_key.h"
 #include "beep.h"
 #include "delay.h"
+#include "usart.h"
 
 /* ==========================================================================
- * 按键独立控制（外部中断 EXTI + 定时器中断）
+ * 按键 + 调试串口（外部中断 / 定时器中断 / 串口接收中断）
  *
+ *   USART1 (PA9/PA10) -> 115200-8-N-1，上电打印自检信息，
+ *                        之后在野火多功能调试助手里敲字符，MCU 原样回显
  *   K1 (PA0)  -> EXTI0     -> 按一次翻转 LED：亮 / 灭
  *   K2 (PC13) -> EXTI13    -> 每按一次切换蜂鸣器档位：
  *                              第 1 下：持续响
@@ -16,15 +19,18 @@
  *
  * 主循环空转，所有动作都在中断里完成：
  *   - EXTI0 / EXTI15_10：按键事件，消抖确认后执行动作；
- *   - TIM3 更新中断：只在“间歇”档位工作，每 500ms 翻转一次蜂鸣器。
- * 两路按键互不影响，K1 只碰 LED，K2 只碰蜂鸣器。
+ *   - TIM3 更新中断：只在“间歇”档位工作，每 500ms 翻转一次蜂鸣器；
+ *   - USART1 接收中断：收到字符就回显。
  * ========================================================================== */
 
 int main(void)
 {
     LED_Init();
     Beep_Init();         /* 含 TIM3 时基，默认不启动 */
-    Key_Init();          /* GPIO + EXTI + NVIC，使能后按下按键就会进中断 */
+    Key_Init();          /* GPIO + EXTI + NVIC */
+    USART_Config();      /* PA9/PA10 + 115200-8-N-1 + RXNE 中断 */
+
+    USART_PrintBanner(); /* 在调试助手里看到的那几行 */
 
     while (1)
     {
@@ -68,6 +74,12 @@ void TIM3_IRQHandler(void)
         TIM_ClearITPendingBit(BEEP_TIM, TIM_IT_Update);
         Beep_BlinkTick();                            /* 只有间歇档位才真的翻转 */
     }
+}
+
+/* ---------------- USART1 接收中断：打字回显 ---------------- */
+void USART1_IRQHandler(void)
+{
+    USART_EchoHandler();
 }
 
 /*********************************************END OF FILE**********************/
