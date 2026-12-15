@@ -100,6 +100,32 @@ void Beep_NextState(void)
     }
 }
 
+/* 直接指定档位：串口命令 "beep on / beep blink / beep off" 用 */
+void Beep_SetState(uint8_t state)
+{
+    switch (state)
+    {
+    case BEEP_STATE_ON:                  /* 持续响 */
+        beep_state = BEEP_STATE_ON;
+        TIM_Cmd(BEEP_TIM, DISABLE);
+        Beep_On();
+        break;
+
+    case BEEP_STATE_BLINK:               /* 间歇，从“响”开始 */
+        beep_state = BEEP_STATE_BLINK;
+        Beep_On();
+        TIM_SetCounter(BEEP_TIM, 0);
+        TIM_Cmd(BEEP_TIM, ENABLE);
+        break;
+
+    default:                             /* 停 */
+        beep_state = BEEP_STATE_OFF;
+        TIM_Cmd(BEEP_TIM, DISABLE);
+        Beep_Off();
+        break;
+    }
+}
+
 /* TIM3 500ms 中断里调用：只有间歇状态才翻转，响 -> 停 -> 响 ... */
 void Beep_BlinkTick(void)
 {

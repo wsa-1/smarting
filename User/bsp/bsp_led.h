@@ -33,4 +33,12 @@ void  LED_On(void);                   /* 点亮受控红灯             */
 void  LED_Off(void);                  /* 熄灭受控红灯             */
 void  LED_Toggle(void);               /* 翻转受控红灯             */
 
+/* ---- SysTick 500ms 闪烁 ---- */
+#define LED_BLINK_MS        500U      /* 半周期：亮 500ms / 灭 500ms */
+
+void    LED_BlinkStart(void);         /* 开始 500ms 闪烁（从“灭”计时） */
+void    LED_BlinkStop(void);          /* 停止闪烁，灯保持当前状态      */
+void    LED_BlinkTick(void);          /* 每 1ms 调一次，内部每 500ms 翻转 */
+uint8_t LED_BlinkIsOn(void);          /* 是否正在闪烁                  */
+
 #endif /* __BSP_LED_H */

@@ -26,6 +26,7 @@ void    Beep_On(void);
 void    Beep_Off(void);
 void    Beep_Toggle(void);
 void    Beep_NextState(void);       /* 中断里调用：停 -> 持续响 -> 间歇 -> 停 */
+void    Beep_SetState(uint8_t state);   /* 直接指定档位（串口命令用） */
 void    Beep_BlinkTick(void);       /* TIM3 中断里调用：间歇状态下翻转一次 */
 uint8_t Beep_GetState(void);
 
