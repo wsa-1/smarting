@@ -33,8 +33,9 @@ STM32F103 + 标准外设库 V3.5，Keil MDK（ARMCC V5.05）工程。
 ```
 Demo_Code/
 ├── User/
-│   ├── main.c              主流程：模式状态机 + 演示节拍
+│   ├── main.c              主流程：DHT11 采样周期 + 串口打印
 │   ├── bsp/bsp_led.c/.h    RGB LED 驱动（LED_Set / LED_AllOff / LED_On/Off/Toggle）
+│   ├── bsp/bsp_dht11.c/.h  DHT11 单总线温湿度驱动（DATA->PE6）
 │   ├── key/bsp_key.c/.h    按键扫描（软件消抖 + 双方向自适应 + 锁存）
 │   ├── beep/beep.c/.h      蜂鸣器（两短一长 / SOS 两种节奏）
 │   ├── delay/delay.c/.h    毫秒忙等延时（不用定时器、不占 SysTick）
@@ -50,7 +51,24 @@ Demo_Code/
 2. F7 编译，F8 下载（J-Link / ST-Link 按工程里已配的调试器）
 3. 也可用命令行：`UV4.exe -r "Project\RVMDK（uv4）\iSO-STM32.uvprojx" -j0 -o build.log`
 
-当前状态：**0 Error，0 Warning**，Code=1668 字节，RO-data=368，RW-data=8，ZI-data=1024。
+当前状态：**0 Error，0 Warning**，Code=6184 字节，RO-data=1880，RW-data=68，ZI-data=1476。
+
+## 四之二、DHT11 温湿度实时监测（串口输出）
+
+- 驱动：`User/bsp/bsp_dht11.c/.h`；主流程在 `User/main.c`
+- 接线：DHT11 `DATA -> PE6`（野火指南者板载温湿度接口，模块有网格孔的一面朝板外插），
+  VCC 3.3V、GND；裸传感器要在 DATA 与 VCC 之间加 4.7k 上拉
+- 输出：USART1 PA9/PA10，**115200-8-N-1**，每 2.5s 一行
+  `#12  T=23.4C  H=45.0%RH`（设备只发 ASCII，串口助手不会乱码）
+- 时序按奥松 DHT11 说明书对齐：起始拉低 20ms、应答 83us+87us、
+  bit0=26~28us 高电平 / bit1=70us、温度低字节 bit7 为符号位
+- 说明书的三条硬约束都遵守了：上电等 2s 再通信、两次间隔 ≥2s、
+  上电连读两次（第一次丢弃，第二次才是当前环境值）
+- 失败的读会打印 `FAIL: no response / checksum error`，并重试 3 次
+- 微秒延时用 DWT 周期计数器（0xE0001004），不占定时器、不受 1ms 中断影响
+- K1(PA0) 仍可提前采样一次（守 2s 最小间隔），K2(PC13) 保留蜂鸣器档位切换
+
+> 加 DHT11 之前的 `main.c` 备份在 `User/main_before_dht11.c`。
 
 ## 五、合并来源
 

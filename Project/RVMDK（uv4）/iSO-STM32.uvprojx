@@ -517,6 +517,11 @@
               <FileType>1</FileType>
               <FilePath>..\..\User\usart\usart.c</FilePath>
             </File>
+            <File>
+              <FileName>bsp_dht11.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\User\bsp\bsp_dht11.c</FilePath>
+            </File>
           </Files>
         </Group>
       </Groups>
