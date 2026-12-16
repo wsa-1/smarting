@@ -7,8 +7,9 @@
  * 全部按字节（uint8_t）处理，没有 char* 字符串接口：
  *   - RXNE 中断：收 1 个字节塞进接收环，立即返回；
  *   - TXE  中断：发送环有数据就写 DR，环空就关 TXE 中断；
- *   - 主循环 USART_Process()：从接收环取字节攒成一行，
- *     遇到 '\r'/'\n' 就把 (行缓冲, 字节数) 交给 USART_HandleLine()。
+ *   - UART 任务（app_tasks.c 的 AppUartTask）每 20ms 调一次 USART_Process()，
+ *     从接收环取字节攒成一行，遇到 '\r'/'\n' 就把
+ *     (行缓冲, 字节数) 交给 USART_HandleLine()。
  *
  * 文本常量也全用 uint8_t 数组存，长度靠 sizeof - 1 得到。
  */
@@ -80,12 +81,12 @@ static const uint8_t TXT_ST_BLINK[]    = "LED(PB5): BLINK 500ms";
 static const uint8_t TXT_BLINK_CMD[]   = "blink";
 
 static const uint8_t TXT_BN1[] = "";
-static const uint8_t TXT_BN2[] = "USART1 RXNE+TXE interrupt, ring buffer, byte mode";
-static const uint8_t TXT_BN3[] = "Board: STM32F103ZE, 72MHz";
-static const uint8_t TXT_BN4[] = "LED(PB5): 500ms blink by SysTick";
+static const uint8_t TXT_BN2[] = "FreeRTOS V10.4.6, 5 tasks, 1kHz tick, heap_4";
+static const uint8_t TXT_BN3[] = "Board: STM32F103VE, 72MHz";
+static const uint8_t TXT_BN4[] = "Tasks: LED/KEY/BEEP/UART/DHT11 (DHT11 print every 2.5s)";
 static const uint8_t TXT_BN5[] = "USART1: PA9/PA10, 115200-8N1, send a digit, no Enter needed";
 static const uint8_t TXT_BN6[] = "1=led on  2=led off  3=beep on  4=beep off  5=pause all";
-static const uint8_t TXT_BN7[] = "KEY1 toggles LED (PB5), KEY2 cycles BEEP (on / blink / off).";
+static const uint8_t TXT_BN7[] = "KEY1 toggles LED, KEY2 cycles BEEP; DHT11 DATA on PE6.";
 static const uint8_t TXT_BN8[] = "type help for commands";
 
 /* 发送文本常数：数组名 + 长度自动算 */
@@ -158,7 +159,7 @@ static void ActHelp(void)
 
 static void ActLedToggle(void)
 {
-    LED_BlinkStop();                  /* 手动控制前先停掉 SysTick 闪烁 */
+    LED_BlinkStop();                  /* 手动控制前先停掉 LED 任务的闪烁 */
     LED_Toggle();
     ActLedState();
 }
@@ -177,7 +178,7 @@ static void ActLedOff(void)
     ActLedState();
 }
 
-/* 重新开始 500ms 闪烁（SysTick 计时） */
+/* 重新开始 500ms 闪烁（由 LED 任务用 vTaskDelay 计时） */
 static void ActLedBlink(void)
 {
     LED_BlinkStart();

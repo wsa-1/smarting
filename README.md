@@ -86,3 +86,26 @@ Demo_Code/
 - 所有源文件为 **UTF-8 无 BOM** 编码。若 Keil 里中文注释显示乱码，去 Edit → Configuration → Encoding 改成 UTF-8 即可，不影响编译。
 - 工程文件 `iSO-STM32.uvprojx` 目前被 `.gitignore` 排除，意味着克隆仓库后拿不到编译文件列表。建议把 `.gitignore` 里的 `*.uvprojx` 那一行去掉再提交，工程配置才能跟着走。
 - `Output/`、`Listing/` 都是编译产物，`keilkill.bat` 可一键清空。
+
+## 七、FreeRTOS 改造（当前版本，以此节为准）
+
+内核：FreeRTOS-Kernel **V10.4.6**，源码在 `FreeRTOS/`，移植层 `portable/RVDS/ARM_CM3`（配合 Keil ARMCC5），内存管理 `heap_4.c`。配置文件 `User/FreeRTOSConfig.h`：1kHz 节拍、7 个优先级、堆 8KB、开启栈溢出与 malloc 失败钩子。
+
+**原来靠中断/主循环干的活，现在全在任务里**（`User/app_tasks.c`）：
+
+| 任务 | 优先级 | 周期 | 接管了什么 |
+|---|---|---|---|
+| `UART` | 3 | 20ms 轮询 + 队列阻塞 | 原 `main` 里 `while(1)` 调 `USART_Process()`；顺带打印 DHT11 结果 |
+| `DHT11` | 2 | 2.5s 或 K1 通知 | 原 2.5s 轮询采样，结果走队列交给 UART 任务 |
+| `KEY` | 2 | 20ms | 原 EXTI0 / EXTI15_10 中断（改为轮询扫描，20ms 兼作消抖） |
+| `LED` | 1 | 500ms | 原 SysTick 1ms 计数翻转 PB5 |
+| `BEEP` | 1 | 500ms | 原 TIM3 更新中断，间歇鸣叫节拍 |
+
+要点：
+
+- `SysTick_Handler` / `PendSV_Handler` / `SVC_Handler` 已由移植层接管（`FreeRTOSConfig.h` 里做了宏映射），业务代码**不能**再自己配 SysTick 或写这三个中断函数。
+- `main.c` 只做 `NVIC_PriorityGroupConfig(NVIC_PriorityGroup_4)` → 外设初始化 → `App_TasksStart()` → `vTaskStartScheduler()`。
+- `USART1_IRQHandler` 保留在 `main.c`，中断里只搬字节、不调 RTOS 接口，优先级 1（高于 `configMAX_SYSCALL_INTERRUPT_PRIORITY=5`），所以 DHT11 收码的 4ms 临界区里串口也不会丢字节。
+- DHT11 起始信号拉低 20ms 改成 `vTaskDelay(20)` 让出 CPU，只有约 4ms 的收码段用 `taskENTER_CRITICAL()` 包住。
+- Keil 里新增了一个 **FreeRTOS 分组**（只是工程树里的归类，磁盘上对应 `Demo_Code/FreeRTOS/`，没有新建副本工程），只编译 `tasks.c`、`queue.c`、`list.c`、`port.c`、`heap_4.c`；`configUSE_TIMERS=0`、`configQUEUE_REGISTRY_SIZE=0`（后者是因为 ARMCC5 按 C90 编译，注册表那段代码是 C99 写法会报 `#268`）。
+- 全量重建结果：**0 Error / 0 Warning，Code=12088，ZI-data=9908**（含 8KB 堆）。

@@ -4,13 +4,14 @@
 #include "stm32f10x.h"
 
 /* ==========================================================================
- * LED 板级驱动模块（GPIO 推挽输出，不使用定时器/PWM）
+ * LED 板级驱动模块（GPIO 推挽输出）
  *
  * 受控指示灯：红灯 R -> PB5（RGBLED 5MM，共阳，低电平点亮）。
  * 另两路绿 PB1、蓝 PB0 一并初始化，保持熄灭。
  *
- * 说明：本板 LED 为共阳接法，引脚输出低电平点亮；
- *       若板子是共阴（高电平点亮），把 LED_ON / LED_OFF 两个宏对调即可。
+ * FreeRTOS 版本：这里只做 GPIO 和“要不要闪”的开关，
+ * 真正的 500ms 节拍由 LED 任务（app_tasks.c 的 AppLedTask）用 vTaskDelay 驱动，
+ * 不再占用 SysTick 中断。
  * ========================================================================== */
 
 /* ---- 引脚定义 ---- */
@@ -33,12 +34,11 @@ void  LED_On(void);                   /* 点亮受控红灯             */
 void  LED_Off(void);                  /* 熄灭受控红灯             */
 void  LED_Toggle(void);               /* 翻转受控红灯             */
 
-/* ---- SysTick 500ms 闪烁 ---- */
+/* ---- 闪烁开关：由 LED 任务按 LED_BLINK_MS 翻转 ---- */
 #define LED_BLINK_MS        500U      /* 半周期：亮 500ms / 灭 500ms */
 
-void    LED_BlinkStart(void);         /* 开始 500ms 闪烁（从“灭”计时） */
-void    LED_BlinkStop(void);          /* 停止闪烁，灯保持当前状态      */
-void    LED_BlinkTick(void);          /* 每 1ms 调一次，内部每 500ms 翻转 */
-uint8_t LED_BlinkIsOn(void);          /* 是否正在闪烁                  */
+void    LED_BlinkStart(void);         /* 允许闪 */
+void    LED_BlinkStop(void);          /* 停止闪，灯保持当前状态 */
+uint8_t LED_BlinkIsOn(void);          /* 是否允许闪 */
 
 #endif /* __BSP_LED_H */

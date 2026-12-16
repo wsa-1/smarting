@@ -4,14 +4,13 @@
  * DHT11 驱动实现（单总线，纯 GPIO 位操作，不占用定时器）
  *
  * 微秒延时用 Cortex-M3 的 DWT 周期计数器（72MHz 下 1us = 72 个周期），
- * 比空循环校准稳，也不会去抢 SysTick、不会被 1ms 中断带偏。
+ * 不抢 SysTick（SysTick 已经交给 FreeRTOS 当 1ms 节拍），也不会被空循环
+ * 的编译器优化带偏。
  *
- * 读取流程分三步：
- *   1) 主机拉低 20ms，再释放总线 30us，作为起始信号；
- *   2) 切成上拉输入，等 DHT11 的应答低电平 + 应答高电平；
- *   3) 逐位接收 40bit，每 bit 先等低电平结束，再延时 40us 采样：
- *      仍是高电平 -> 1（高电平 70us），已经变低 -> 0（高电平 26~28us）。
- *   最后校验 前 4 字节之和 == 第 5 字节，不等就当这次读取失败。
+ * 读取流程：
+ *   1) DHT11_StartSignalBegin()：主机拉低总线，持续 >=18ms（RTOS 里用 vTaskDelay）；
+ *   2) DHT11_ReadFrame()：释放总线 30us -> 等应答(低83us + 高87us)
+ *      -> 逐位收 40bit -> 校验和比对。
  * ========================================================================== */
 
 #define DHT11_TIMEOUT_US        120U     /* 等电平变化的超时，单位 us      */
@@ -99,7 +98,13 @@ void DHT11_Init(void)
     GPIO_SetBits(DHT11_GPIO_PORT, DHT11_GPIO_PIN);   /* 空闲态总线拉高 */
 }
 
-uint8_t DHT11_Read(DHT11_DataTypeDef *out)
+void DHT11_StartSignalBegin(void)
+{
+    DHT11_PinOutput();
+    GPIO_ResetBits(DHT11_GPIO_PORT, DHT11_GPIO_PIN);  /* 起始信号：拉低 */
+}
+
+uint8_t DHT11_ReadFrame(DHT11_DataTypeDef *out)
 {
     uint8_t buf[5];
     uint8_t i, j;
@@ -107,14 +112,9 @@ uint8_t DHT11_Read(DHT11_DataTypeDef *out)
     if (out == 0)
         return 0U;
 
-    /* 1) 起始信号：拉低 20ms 后释放总线 */
-    DHT11_PinOutput();
-    GPIO_ResetBits(DHT11_GPIO_PORT, DHT11_GPIO_PIN);
-    DHT11_DelayMs(DHT11_START_LOW_MS);
+    /* 1) 释放总线，等 DHT11 应答 */
     GPIO_SetBits(DHT11_GPIO_PORT, DHT11_GPIO_PIN);
     DHT11_DelayUs(DHT11_RELEASE_US);
-
-    /* 2) 切输入，收 DHT11 应答：80us 低 + 80us 高 */
     DHT11_PinInput();
 
     if (DHT11_WaitLevel(0U, DHT11_TIMEOUT_US) == 0U)   /* 等 DHT11 把总线拉低 */
@@ -124,7 +124,7 @@ uint8_t DHT11_Read(DHT11_DataTypeDef *out)
     if (DHT11_WaitLevel(0U, DHT11_TIMEOUT_US) == 0U)   /* 应答高电平结束      */
         return 0U;
 
-    /* 3) 连续收 5 个字节（40bit，高位在前） */
+    /* 2) 连续收 5 个字节（40bit，高位在前） */
     for (i = 0U; i < 5U; i++)
     {
         buf[i] = 0U;
@@ -145,17 +145,24 @@ uint8_t DHT11_Read(DHT11_DataTypeDef *out)
         }
     }
 
-    /* 4) 校验：前 4 字节之和的低 8 位 == 校验字节 */
+    /* 3) 校验：前 4 字节之和的低 8 位 == 校验字节 */
     if ((uint8_t)(buf[0] + buf[1] + buf[2] + buf[3]) != buf[4])
         return 0U;
 
     out->humi_int  = buf[0];
     out->humi_dec  = buf[1];
     out->temp_int  = buf[2];
-    out->temp_dec  = (uint8_t)(buf[3] & 0x7FU);      /* 低 7 位是小数      */
-    out->temp_sign = ((buf[3] & 0x80U) != 0U) ? 1U : 0U;  /* bit7 = 负温度 */
+    out->temp_dec  = (uint8_t)(buf[3] & 0x7FU);                 /* 低 7 位是小数 */
+    out->temp_sign = ((buf[3] & 0x80U) != 0U) ? 1U : 0U;        /* bit7 = 负温度 */
 
     return 1U;
+}
+
+uint8_t DHT11_Read(DHT11_DataTypeDef *out)
+{
+    DHT11_StartSignalBegin();
+    DHT11_DelayMs(DHT11_START_LOW_MS);
+    return DHT11_ReadFrame(out);
 }
 
 /*********************************************END OF FILE**********************/
